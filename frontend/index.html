@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>FullForge</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background:#0f172a; color:#e2e8f0; font-family:Inter,sans-serif; }
+  .card { background:#1e293b; border:1px solid #334155; }
+  input,textarea { background:#0f172a; border:1px solid #334155; color:#e2e8f0; }
+  input:focus,textarea:focus { outline:none; border-color:#6366f1; }
+</style>
+</head>
+<body class="min-h-screen p-6">
+
+<div class="max-w-5xl mx-auto">
+  <!-- Header -->
+  <div class="flex items-center justify-between mb-8">
+    <div>
+      <h1 class="text-3xl font-bold text-indigo-400">FullForge</h1>
+      <p class="text-slate-400 text-sm mt-1">Full-stack productivity app · Go API + Vanilla JS</p>
+    </div>
+    <div id="stats" class="text-right text-sm text-slate-400"></div>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <!-- Todos -->
+    <div class="card rounded-xl p-5">
+      <h2 class="text-lg font-semibold text-slate-200 mb-4">Todos</h2>
+      <div class="flex gap-2 mb-4">
+        <input id="todo-input" type="text" placeholder="New todo..." class="flex-1 rounded px-3 py-2 text-sm"/>
+        <button onclick="addTodo()" class="bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded text-sm font-medium">Add</button>
+      </div>
+      <div id="todo-list" class="space-y-2"></div>
+    </div>
+
+    <!-- Notes -->
+    <div class="card rounded-xl p-5">
+      <h2 class="text-lg font-semibold text-slate-200 mb-4">Notes</h2>
+      <div class="space-y-2 mb-4">
+        <input id="note-title" type="text" placeholder="Title..." class="w-full rounded px-3 py-2 text-sm"/>
+        <textarea id="note-body" placeholder="Body..." rows="3" class="w-full rounded px-3 py-2 text-sm resize-none"></textarea>
+        <input id="note-tags" type="text" placeholder="Tags (comma separated)..." class="w-full rounded px-3 py-2 text-sm"/>
+        <button onclick="addNote()" class="w-full bg-indigo-600 hover:bg-indigo-500 py-2 rounded text-sm font-medium">Add Note</button>
+      </div>
+      <div id="note-list" class="space-y-2 max-h-64 overflow-y-auto"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = 'http://localhost:8080';
+
+async function api(path, opts={}) {
+  const r = await fetch(API + path, { headers: {'Content-Type':'application/json'}, ...opts });
+  return r.json();
+}
+
+// --- Stats ---
+async function loadStats() {
+  const s = await api('/api/stats');
+  document.getElementById('stats').innerHTML =
+    `<div>${s.todos} todos · ${s.todos_done} done</div><div>${s.notes} notes · ${s.uptime_seconds}s uptime</div>`;
+}
+
+// --- Todos ---
+async function loadTodos() {
+  const todos = await api('/api/todos');
+  const el = document.getElementById('todo-list');
+  el.innerHTML = todos.map(t => `
+    <div class="flex items-center gap-2 group">
+      <button onclick="toggleTodo(${t.id})" class="w-5 h-5 rounded border ${t.done ? 'bg-indigo-500 border-indigo-500' : 'border-slate-500'} flex-shrink-0"></button>
+      <span class="${t.done ? 'line-through text-slate-500' : 'text-slate-200'} flex-1 text-sm">${t.title}</span>
+      <button onclick="deleteTodo(${t.id})" class="text-slate-600 hover:text-red-400 opacity-0 group-hover:opacity-100 text-xs">✕</button>
+    </div>
+  `).join('');
+}
+
+async function addTodo() {
+  const inp = document.getElementById('todo-input');
+  if (!inp.value.trim()) return;
+  await api('/api/todos', { method:'POST', body: JSON.stringify({title: inp.value.trim()}) });
+  inp.value = ''; loadTodos(); loadStats();
+}
+
+async function toggleTodo(id) {
+  await api(`/api/todos/${id}/toggle`, { method:'PATCH' });
+  loadTodos(); loadStats();
+}
+
+async function deleteTodo(id) {
+  await api(`/api/todos/${id}`, { method:'DELETE' });
+  loadTodos(); loadStats();
+}
+
+document.getElementById('todo-input').addEventListener('keydown', e => { if (e.key==='Enter') addTodo(); });
+
+// --- Notes ---
+async function loadNotes() {
+  const notes = await api('/api/notes');
+  const el = document.getElementById('note-list');
+  el.innerHTML = notes.map(n => `
+    <div class="card rounded-lg p-3 group">
+      <div class="flex justify-between items-start">
+        <span class="font-medium text-sm text-slate-200">${n.title}</span>
+        <button onclick="deleteNote(${n.id})" class="text-slate-600 hover:text-red-400 opacity-0 group-hover:opacity-100 text-xs ml-2">✕</button>
+      </div>
+      <p class="text-slate-400 text-xs mt-1">${n.body}</p>
+      <div class="flex gap-1 mt-2 flex-wrap">
+        ${(n.tags||[]).map(t=>`<span class="bg-indigo-900/50 text-indigo-300 text-xs px-2 py-0.5 rounded">${t}</span>`).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+async function addNote() {
+  const title = document.getElementById('note-title').value.trim();
+  const body = document.getElementById('note-body').value.trim();
+  const tags = document.getElementById('note-tags').value.split(',').map(s=>s.trim()).filter(Boolean);
+  if (!title) return;
+  await api('/api/notes', { method:'POST', body: JSON.stringify({title, body, tags}) });
+  document.getElementById('note-title').value = '';
+  document.getElementById('note-body').value = '';
+  document.getElementById('note-tags').value = '';
+  loadNotes(); loadStats();
+}
+
+async function deleteNote(id) {
+  await api(`/api/notes/${id}`, { method:'DELETE' });
+  loadNotes(); loadStats();
+}
+
+// Init
+loadTodos(); loadNotes(); loadStats();
+setInterval(loadStats, 10000);
+</script>
+</body>
+</html>
